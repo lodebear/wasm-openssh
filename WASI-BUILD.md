@@ -55,14 +55,19 @@ changing the toolchain or configure options.
 - `channels.c`: on WASI, stdout and stderr stay in blocking mode. wasi-libc
   does not flush non-blocking writes to WASI output streams, so a host that
   buffers until flush (for example the wasmtime CLI) held the output back
-  until exit. git over ssh stalled on this.
+  until exit. git over ssh stalled on this. **Temporary:** the real fix
+  belongs in wasi-libc (start a flush after each non-blocking write). A
+  follow-up adds it to `lodebear/wasi-libc`, moves this build to that libc
+  and reverts this patch. Keep the patch until then.
 
 Exit status: wasi-libc reports a status other than 0 through
-`wasi:cli/exit.exit-with-code`, which is still an unstable WASI feature.
-Lodebear's runtime does not provide it, so by default `compat.c` exits through
-`wasi:cli/exit.exit` and the host sees only success or failure. Build with
-`WASI_EXIT_WITH_CODE=1` for hosts that support it (for example
-`wasmtime run -S cli-exit-with-code`).
+`wasi:cli/exit.exit-with-code`, which is stable since WASI 0.2.12.
+Lodebear's runtime does not provide it yet, so by default `compat.c` exits
+through `wasi:cli/exit.exit` and the host sees only success or failure. Build
+with `WASI_EXIT_WITH_CODE=1` for hosts that support it, for example the
+wasmtime CLI (always on since wasmtime 52; older versions need
+`-S cli-exit-with-code`). Remove the override once the Lodebear runtime
+provides the function.
 
 ## Runtime contract
 

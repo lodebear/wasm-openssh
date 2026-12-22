@@ -526,6 +526,10 @@ channel_register_fds(struct ssh *ssh, Channel *c, int rfd, int wfd, int efd,
 		 * that buffers until flush (e.g. the wasmtime CLI) holds the
 		 * output back until exit. ssh only writes to these fds after
 		 * poll() reports them writable.
+		 *
+		 * Temporary workaround: the fix belongs in wasi-libc. Revert
+		 * this once the build uses a lodebear/wasi-libc that flushes
+		 * after non-blocking writes.
 		 */
 #ifndef __wasi__
 		if (wfd != -1 && !isatty(wfd) &&
