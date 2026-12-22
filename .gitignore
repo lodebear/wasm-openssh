@@ -37,3 +37,5 @@ sshd-auth
 !regress/unittests/**/Makefile
 tags
 
+# WASI build output (build-openssh-wasi.sh)
+/build-wasip2/
