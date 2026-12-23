@@ -2,26 +2,24 @@
 
 This branch builds the OpenSSH `ssh` client as a WebAssembly component for
 WASI Preview 2 (`wasm32-wasip2`), for the Lodebear sandbox. It is upstream
-OpenSSH plus a small support layer and two source patches.
+OpenSSH plus a small support layer and one source patch.
 
 ## Toolchain
 
-- wasi-sdk 35 or later. The build uses the wasi-libc that ships with it
-  (`$WASI_SDK_PATH/share/wasi-sysroot`). ssh needs `dup()` and shared,
-  reference-counted descriptors for the session's stdin, stdout and stderr.
-  These came to wasi-libc in July 2026, after the base of the
-  `lodebear/wasi-libc` fork. Set `WASI_SYSROOT` to use another sysroot.
-- OpenSSL libcrypto for `wasm32-wasip2` from `lodebear/openssl-wasm`, built
-  with the same sysroot. Check it out next to this repository:
+Set `WASI_SDK_PATH` to wasi-sdk 35. Check out `lodebear/wasi-libc` and
+`lodebear/openssl-wasm` alongside this repository. The Preview 2 sysroot
+defaults to `../wasi-libc/sysroot-wasip2`. Export the same absolute
+`WASI_SYSROOT` for every step to change it.
 
-  ```sh
-  cd ../openssl-wasm
-  WASI_TARGET=wasm32-wasip2 WASI_SYSROOT="$WASI_SDK_PATH/share/wasi-sysroot" \
-    ./build-wasi-sdk.sh
-  ```
+```sh
+../wasi-libc/build-wasi-libc.sh
+../openssl-wasm/build-wasi-sdk.sh
+../wasi-libc/install-openssl-wasm.sh
+```
 
-  This writes `../openssl-wasm/precompiled-wasip2`. Set `OPENSSL_PREFIX` to use
-  another directory with `include/openssl` and `lib/libcrypto.a`.
+The fork provides shared descriptors for `dup()` and requests a flush after
+each successful non-blocking write. This lets ssh stream output to a pipe
+before exit, including during Git transfers.
 
 ## Build
 
@@ -35,7 +33,7 @@ The result is `build-wasip2/ssh.wasm`. Other settings:
 | --- | --- | --- |
 | `OPENSSH_BUILD_DIR` | `build-wasip2` | Out-of-tree build directory |
 | `OPENSSH_PROGRAMS` | `ssh` | Programs to build |
-| `WASI_EXIT_WITH_CODE` | `0` | `1` keeps the real exit status (see below) |
+| `WASI_EXIT_WITH_CODE` | `1` | Set to `0` for hosts without numeric exit support |
 
 The configure step runs once per build directory. Delete the directory after
 changing the toolchain or configure options.
@@ -52,22 +50,11 @@ changing the toolchain or configure options.
 - `packet.c`: `ssh_packet_read_seqnr()` polls again when a read after `poll()`
   returns `EAGAIN`. WASI runtimes can report a socket readable once after a
   read has emptied it.
-- `channels.c`: on WASI, stdout and stderr stay in blocking mode. wasi-libc
-  does not flush non-blocking writes to WASI output streams, so a host that
-  buffers until flush (for example the wasmtime CLI) held the output back
-  until exit. git over ssh stalled on this. **Temporary:** the real fix
-  belongs in wasi-libc (start a flush after each non-blocking write). A
-  follow-up adds it to `lodebear/wasi-libc`, moves this build to that libc
-  and reverts this patch. Keep the patch until then.
 
-Exit status: wasi-libc reports a status other than 0 through
-`wasi:cli/exit.exit-with-code`, which is stable since WASI 0.2.12.
-Lodebear's runtime does not provide it yet, so by default `compat.c` exits
-through `wasi:cli/exit.exit` and the host sees only success or failure. Build
-with `WASI_EXIT_WITH_CODE=1` for hosts that support it, for example the
-wasmtime CLI (always on since wasmtime 52; older versions need
-`-S cli-exit-with-code`). Remove the override once the Lodebear runtime
-provides the function.
+The default build reports the remote status through
+`wasi:cli/exit.exit-with-code`, stable since WASI 0.2.12. Wasmtime 52
+supports this by default. Until Lodebear's runtime update lands, use
+`WASI_EXIT_WITH_CODE=0` for a host that only supports success or failure.
 
 ## Runtime contract
 
@@ -101,8 +88,8 @@ protocol v0 and v2.
 
 ```sh
 WASMTIME=/path/to/wasmtime ./wasi/test-ssh-wasi.sh
-# For a build with WASI_EXIT_WITH_CODE=1:
-EXPECT_EXIT_CODES=1 WASMTIME=/path/to/wasmtime ./wasi/test-ssh-wasi.sh
+# For a build with WASI_EXIT_WITH_CODE=0:
+EXPECT_EXIT_CODES=0 WASMTIME=/path/to/wasmtime ./wasi/test-ssh-wasi.sh
 ```
 
 It needs `sshd`, `ssh-keygen` and `git` on the host. Set `SSHD` if `sshd` is

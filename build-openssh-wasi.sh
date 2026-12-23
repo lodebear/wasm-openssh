@@ -4,27 +4,17 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WASI_SDK_PATH="${WASI_SDK_PATH:-${WASI_SDK_ROOT:-}}"
+: "${WASI_SDK_PATH:?Set WASI_SDK_PATH to wasi-sdk 35}"
 WASI_TARGET="${WASI_TARGET:-wasm32-wasip2}"
-# The default is wasi-sdk's own wasi-libc. It needs dup() and reference-
-# counted descriptors (wasi-libc, July 2026) for the session's stdio.
-SYSROOT="${WASI_SYSROOT:-${WASI_SDK_PATH}/share/wasi-sysroot}"
-OPENSSL_WASM_ROOT="${OPENSSL_WASM_ROOT:-${ROOT}/../openssl-wasm}"
-# A directory with include/openssl and lib/libcrypto.a for this target.
-OPENSSL_PREFIX="${OPENSSL_PREFIX:-${OPENSSL_WASM_ROOT}/precompiled-wasip2}"
+SYSROOT="${WASI_SYSROOT:-$ROOT/../wasi-libc/sysroot-wasip2}"
 BUILD_DIR="${OPENSSH_BUILD_DIR:-${ROOT}/build-wasip2}"
 PROGRAMS="${OPENSSH_PROGRAMS:-ssh}"
-# 1 keeps wasi-libc's wasi:cli/exit.exit-with-code import, which reports the
-# real exit status but does not load in Lodebear's runtime yet.
-WASI_EXIT_WITH_CODE="${WASI_EXIT_WITH_CODE:-0}"
+# Use standard WASI 0.2.12 exit codes. Keep the existing opt-out until
+# Lodebear's runtime update lands.
+WASI_EXIT_WITH_CODE="${WASI_EXIT_WITH_CODE:-1}"
 
 if [[ "${WASI_TARGET}" != "wasm32-wasip2" ]]; then
   echo "Only wasm32-wasip2 is supported: the client needs wasi:sockets."
-  exit 1
-fi
-
-if [[ -z "${WASI_SDK_PATH}" ]]; then
-  echo "Set WASI_SDK_PATH (or WASI_SDK_ROOT) to your wasi-sdk install."
   exit 1
 fi
 
@@ -33,14 +23,12 @@ if [[ ! -d "${SYSROOT}" ]]; then
   exit 1
 fi
 
-if [[ ! -f "${OPENSSL_PREFIX}/lib/libcrypto.a" ]]; then
-  echo "OpenSSL libcrypto not found in ${OPENSSL_PREFIX}/lib."
-  echo "Build lodebear/openssl-wasm for ${WASI_TARGET} with the same sysroot"
-  echo "(WASI_TARGET=${WASI_TARGET} ./build-wasi-sdk.sh), or set OPENSSL_PREFIX."
+if [[ ! -f "$SYSROOT/lib/$WASI_TARGET/libcrypto.a" ]]; then
+  echo "Build lodebear/openssl-wasm and run ../wasi-libc/install-openssl-wasm.sh." >&2
   exit 1
 fi
 
-CC="${WASI_SDK_PATH}/bin/clang --target=${WASI_TARGET} --sysroot=${SYSROOT}"
+CC="$WASI_SDK_PATH/bin/clang --target=$WASI_TARGET --sysroot=$SYSROOT -ffile-prefix-map=$ROOT=/src/openssh -ffile-prefix-map=$SYSROOT=/sysroot"
 AR="${WASI_SDK_PATH}/bin/llvm-ar"
 RANLIB="${WASI_SDK_PATH}/bin/llvm-ranlib"
 
@@ -54,6 +42,13 @@ COMPAT_LIBS="-lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulat
 COMPAT_DEFINES=""
 if [[ "${WASI_EXIT_WITH_CODE}" == "1" ]]; then
   COMPAT_DEFINES="-DWASI_COMPAT_EXIT_WITH_CODE"
+fi
+
+# Configure records the absolute compiler and sysroot in the Makefile.
+# Do not silently link against a previously configured SDK sysroot.
+if [[ -f "$BUILD_DIR/Makefile" ]] && ! grep -Fqx "CC=$CC" "$BUILD_DIR/Makefile"; then
+  echo "Compiler or sysroot changed. Use a fresh OPENSSH_BUILD_DIR." >&2
+  exit 1
 fi
 
 mkdir -p "${BUILD_DIR}/wasi"
@@ -77,7 +72,7 @@ if [[ ! -f Makefile ]]; then
     CPPFLAGS="${CPPFLAGS:-} ${COMPAT_CPPFLAGS}" \
     LDFLAGS="${LDFLAGS:-} -L${BUILD_DIR}/wasi -Wl,--strip-debug" \
     LIBS="-lwasicompat ${COMPAT_LIBS}" \
-    --with-ssl-dir="${OPENSSL_PREFIX}" \
+    --with-ssl-dir="$SYSROOT" \
     --without-zlib \
     --without-pam \
     --without-selinux \
@@ -108,7 +103,7 @@ for program in ${PROGRAMS}; do
   rm -f "${program}"
 done
 
-make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)" ${PROGRAMS}
+make -j"${JOBS:-8}" ${PROGRAMS}
 
 for program in ${PROGRAMS}; do
   # The linker already produced a Preview 2 component without debug info.
