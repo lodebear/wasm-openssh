@@ -509,14 +509,9 @@ int system(const char *command) {
 }
 
 /*
- * Process exit. wasi-libc reports a status other than 0 through
- * wasi:cli/exit.exit-with-code, which is stable since WASI 0.2.12.
- * Lodebear's runtime does not provide it yet, so a component that imports
- * it does not load there. By default exit through wasi:cli/exit.exit
- * instead: the host then sees only success or failure (as with the other
- * Lodebear C tools). Build with -DWASI_COMPAT_EXIT_WITH_CODE to keep libc's
- * version, e.g. for the wasmtime CLI (on by default since wasmtime 52).
- * Remove this override once the Lodebear runtime provides exit-with-code.
+ * wasi:cli/exit.exit-with-code is stable since WASI 0.2.12.
+ * Only builds with WASI_EXIT_WITH_CODE=0 need this temporary override
+ * for hosts that still provide only success or failure.
  */
 
 #ifndef WASI_COMPAT_EXIT_WITH_CODE
