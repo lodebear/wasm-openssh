@@ -10,7 +10,6 @@
 #   SSH_WASM            component to test (default: build-wasip2/ssh.wasm)
 #   WASMTIME            wasmtime CLI (default: wasmtime on PATH)
 #   SSHD                sshd binary (default: /usr/sbin/sshd)
-#   EXPECT_EXIT_CODES   0 for a build with WASI_EXIT_WITH_CODE=0 (default 1)
 #   SSH_TIMEOUT         seconds before one ssh run counts as stalled (default 60)
 set -euo pipefail
 
@@ -18,7 +17,6 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SSH_WASM="${SSH_WASM:-${ROOT}/build-wasip2/ssh.wasm}"
 WASMTIME="${WASMTIME:-wasmtime}"
 SSHD="${SSHD:-/usr/sbin/sshd}"
-EXPECT_EXIT_CODES="${EXPECT_EXIT_CODES:-1}"
 
 for tool in "${WASMTIME}" "${SSHD}" ssh-keygen git sha256sum timeout; do
   command -v "${tool}" >/dev/null || { echo "Missing ${tool}"; exit 1; }
@@ -62,8 +60,7 @@ echo "[127.0.0.1]:${PORT} $(cut -d' ' -f1-2 "${T}/other.pub")" >"${T}/guest/wron
 
 # One wrapper per known_hosts file; git also uses the first one as its ssh.
 # The time limit turns a stalled session into a failed check.
-WASMTIME_FLAGS=(-S inherit-network -S allow-ip-name-lookup)
-[[ "${EXPECT_EXIT_CODES}" == "1" ]] && WASMTIME_FLAGS+=(-S cli-exit-with-code)
+WASMTIME_FLAGS=(-S inherit-network -S allow-ip-name-lookup -S cli-exit-with-code)
 for kh in known_hosts empty_known_hosts wrong_known_hosts; do
   cat >"${T}/bin/ssh-${kh}" <<EOF
 #!/bin/sh
@@ -85,8 +82,7 @@ set +e
 out="$("${SSH}" -p "${PORT}" 127.0.0.1 'echo out; echo err >&2; exit 7' 2>"${T}/err")"
 code=$?
 set -e
-want=1
-[[ "${EXPECT_EXIT_CODES}" == "1" ]] && want=7
+want=7
 if [[ "${out}" == "out" ]] && grep -q '^err' "${T}/err" && [[ ${code} -eq ${want} ]]; then
   pass "remote command (exit ${code})"
 else
@@ -94,8 +90,7 @@ else
 fi
 
 # Unknown and changed host keys fail before the command runs.
-want=1
-[[ "${EXPECT_EXIT_CODES}" == "1" ]] && want=255
+want=255
 for kh in empty_known_hosts wrong_known_hosts; do
   set +e
   out="$("${T}/bin/ssh-${kh}" -p "${PORT}" 127.0.0.1 'echo RAN' 2>"${T}/err")"
