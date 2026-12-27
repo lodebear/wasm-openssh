@@ -9,9 +9,6 @@ WASI_TARGET="${WASI_TARGET:-wasm32-wasip2}"
 SYSROOT="${WASI_SYSROOT:-$ROOT/../wasi-libc/sysroot-wasip2}"
 BUILD_DIR="${OPENSSH_BUILD_DIR:-${ROOT}/build-wasip2}"
 PROGRAMS="${OPENSSH_PROGRAMS:-ssh}"
-# Use standard WASI 0.2.12 exit codes. Keep the existing opt-out until
-# Lodebear's runtime update lands.
-WASI_EXIT_WITH_CODE="${WASI_EXIT_WITH_CODE:-1}"
 
 if [[ "${WASI_TARGET}" != "wasm32-wasip2" ]]; then
   echo "Only wasm32-wasip2 is supported: the client needs wasi:sockets."
@@ -39,11 +36,6 @@ RANLIB="${WASI_SDK_PATH}/bin/llvm-ranlib"
 COMPAT_CPPFLAGS="-I${ROOT}/wasi/include -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN -DIP_TOS_IS_BROKEN"
 COMPAT_LIBS="-lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulated-getpid -lwasi-emulated-mman"
 
-COMPAT_DEFINES=""
-if [[ "${WASI_EXIT_WITH_CODE}" == "1" ]]; then
-  COMPAT_DEFINES="-DWASI_COMPAT_EXIT_WITH_CODE"
-fi
-
 # Configure records the absolute compiler and sysroot in the Makefile.
 # Do not silently link against a previously configured SDK sysroot.
 if [[ -f "$BUILD_DIR/Makefile" ]] && ! grep -Fqx "CC=$CC" "$BUILD_DIR/Makefile"; then
@@ -52,7 +44,7 @@ if [[ -f "$BUILD_DIR/Makefile" ]] && ! grep -Fqx "CC=$CC" "$BUILD_DIR/Makefile";
 fi
 
 mkdir -p "${BUILD_DIR}/wasi"
-${CC} -O2 ${COMPAT_CPPFLAGS} ${COMPAT_DEFINES} -c "${ROOT}/wasi/compat.c" -o "${BUILD_DIR}/wasi/compat.o"
+${CC} -O2 ${COMPAT_CPPFLAGS} -c "${ROOT}/wasi/compat.c" -o "${BUILD_DIR}/wasi/compat.o"
 rm -f "${BUILD_DIR}/wasi/libwasicompat.a"
 ${AR} rcs "${BUILD_DIR}/wasi/libwasicompat.a" "${BUILD_DIR}/wasi/compat.o"
 

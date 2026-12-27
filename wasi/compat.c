@@ -507,20 +507,3 @@ int system(const char *command) {
 	errno = ENOSYS;
 	return -1;
 }
-
-/*
- * wasi:cli/exit.exit-with-code is stable since WASI 0.2.12.
- * Only builds with WASI_EXIT_WITH_CODE=0 need this temporary override
- * for hosts that still provide only success or failure.
- */
-
-#ifndef WASI_COMPAT_EXIT_WITH_CODE
-#include <wasi/wasip2.h>
-
-_Noreturn void _Exit(int status) {
-	exit_result_void_void_t result = { .is_err = status != 0 };
-	exit_exit(&result);
-}
-
-_Noreturn void _exit(int status) { _Exit(status); }
-#endif

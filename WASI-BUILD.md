@@ -33,7 +33,6 @@ The result is `build-wasip2/ssh.wasm`. Other settings:
 | --- | --- | --- |
 | `OPENSSH_BUILD_DIR` | `build-wasip2` | Out-of-tree build directory |
 | `OPENSSH_PROGRAMS` | `ssh` | Programs to build |
-| `WASI_EXIT_WITH_CODE` | `1` | Set to `0` for hosts without numeric exit support |
 
 The configure step runs once per build directory. Delete the directory after
 changing the toolchain or configure options.
@@ -51,10 +50,9 @@ changing the toolchain or configure options.
   returns `EAGAIN`. WASI runtimes can report a socket readable once after a
   read has emptied it.
 
-The default build reports the remote status through
-`wasi:cli/exit.exit-with-code`, stable since WASI 0.2.12. Wasmtime 52
-supports this by default. Until Lodebear's runtime update lands, use
-`WASI_EXIT_WITH_CODE=0` for a host that only supports success or failure.
+The program reports the remote status through
+`wasi:cli/exit.exit-with-code`, stable since WASI 0.2.12. The host must
+support it. Wasmtime 52 does so by default.
 
 ## Runtime contract
 
@@ -88,8 +86,6 @@ protocol v0 and v2.
 
 ```sh
 WASMTIME=/path/to/wasmtime ./wasi/test-ssh-wasi.sh
-# For a build with WASI_EXIT_WITH_CODE=0:
-EXPECT_EXIT_CODES=0 WASMTIME=/path/to/wasmtime ./wasi/test-ssh-wasi.sh
 ```
 
 It needs `sshd`, `ssh-keygen` and `git` on the host. Set `SSHD` if `sshd` is
