@@ -1559,6 +1559,14 @@ ssh_packet_read_seqnr(struct ssh *ssh, u_char *typep, uint32_t *seqnr_p)
 			goto out;
 		}
 		if (len == -1) {
+			/*
+			 * poll() may report the socket readable although no
+			 * data is waiting yet. WASI runtimes do this once after
+			 * a read has emptied the socket. Wait again.
+			 */
+			if (errno == EAGAIN || errno == EWOULDBLOCK ||
+			    errno == EINTR)
+				continue;
 			r = SSH_ERR_SYSTEM_ERROR;
 			goto out;
 		}

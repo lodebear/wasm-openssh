@@ -520,6 +520,18 @@ channel_register_fds(struct ssh *ssh, Channel *c, int rfd, int wfd, int efd,
 			c->restore_block |= CHANNEL_RESTORE_RFD;
 			set_nonblock(rfd);
 		}
+		/*
+		 * On WASI, keep stdout and stderr blocking. wasi-libc does not
+		 * flush non-blocking writes to WASI output streams, so a host
+		 * that buffers until flush (e.g. the wasmtime CLI) holds the
+		 * output back until exit. ssh only writes to these fds after
+		 * poll() reports them writable.
+		 *
+		 * Temporary workaround: the fix belongs in wasi-libc. Revert
+		 * this once the build uses a lodebear/wasi-libc that flushes
+		 * after non-blocking writes.
+		 */
+#ifndef __wasi__
 		if (wfd != -1 && !isatty(wfd) &&
 		    (val = fcntl(wfd, F_GETFL)) != -1 && !(val & O_NONBLOCK)) {
 			c->restore_flags[1] = val;
@@ -532,6 +544,7 @@ channel_register_fds(struct ssh *ssh, Channel *c, int rfd, int wfd, int efd,
 			c->restore_block |= CHANNEL_RESTORE_EFD;
 			set_nonblock(efd);
 		}
+#endif /* !__wasi__ */
 	} else if (nonblock) {
 		if (rfd != -1)
 			set_nonblock(rfd);
